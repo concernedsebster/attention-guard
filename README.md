@@ -50,7 +50,7 @@ sound pressure level, because a Mac does not know that.
 
 ## Build
 
-You need Xcode.
+You need Xcode. The release build also downloads `dmgbuild`, a tool that makes the disk image. It needs Python 3.10 or later.
 
 ```bash
 swift test                      # rules and engine

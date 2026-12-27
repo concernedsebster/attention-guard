@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="440" viewBox="0 0 600 440">
+<defs>
+<!-- Finder writes black or white names, so the gray behind them works for both. -->
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#a8a8a8"/><stop offset=".67" stop-color="#9a9a9a"/><stop offset=".92" stop-color="#000"/></linearGradient>
+<linearGradient id="pane" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity=".07"/></linearGradient>
+<linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".96"/><stop offset=".5" stop-color="#d2d2d2" stop-opacity=".7"/><stop offset="1" stop-color="#fff" stop-opacity=".85"/></linearGradient>
+<filter id="shadow" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="9" stdDeviation="9" flood-opacity=".4"/></filter>
+</defs>
+<rect width="600" height="440" fill="url(#sky)"/>
+<rect x="10.5" y="10.5" width="285" height="352" rx="18" fill="url(#pane)" fill-opacity=".45" stroke="#fff" stroke-opacity=".22"/>
+<rect x="304.5" y="10.5" width="285" height="352" rx="18" fill="url(#pane)" fill-opacity=".45" stroke="#fff" stroke-opacity=".22"/>
+<g transform="translate(258 145) scale(.7)" filter="url(#shadow)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M20 50H100M68 18L100 50L68 82" stroke="#fff" stroke-width="25"/>
+<path d="M20 50H100M68 18L100 50L68 82" stroke="#a9a9a9" stroke-width="22"/>
+<path d="M20 50H100M68 18L100 50L68 82" stroke="url(#body)" stroke-width="22"/>
+<path d="M20 43H88M66 13L92 39" stroke="#fff" stroke-opacity=".85" stroke-width="3"/>
+</g>
+</svg>

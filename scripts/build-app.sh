@@ -74,9 +74,18 @@ echo "Built $APP ($VERSION)"
 
 if [[ "${1:-}" == "--debug" ]]; then exit 0; fi
 
-STAGE=$(mktemp -d)
-cp -R "$APP" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
-hdiutil create -quiet -ov -volname "Attention Guard $VERSION" -srcfolder "$STAGE" -format UDZO build/AttentionGuard.dmg
-rm -rf "$STAGE"
+# The disk image opens as a window with a background and an arrow. dmgbuild makes it without the help of Finder.
+TOOLS=build/dmg-tools
+if [[ ! -x "$TOOLS/bin/dmgbuild" ]]; then
+  python3 -m venv "$TOOLS"
+  "$TOOLS/bin/pip" install --quiet "dmgbuild==1.6.7"
+fi
+rm -f build/AttentionGuard.dmg
+"$TOOLS/bin/dmgbuild" -s scripts/dmg/settings.py -D app="$APP" "Attention Guard $VERSION" build/AttentionGuard.dmg > /dev/null
+# Check the app that people really get.
+MOUNT=$(mktemp -d)
+hdiutil attach -quiet -readonly -nobrowse -mountpoint "$MOUNT" build/AttentionGuard.dmg
+trap 'hdiutil detach -quiet "$MOUNT"' EXIT
+codesign --verify --deep --strict "$MOUNT/$(basename "$APP")"
+diff -r "$APP" "$MOUNT/$(basename "$APP")"
 shasum -a 256 build/AttentionGuard.dmg
