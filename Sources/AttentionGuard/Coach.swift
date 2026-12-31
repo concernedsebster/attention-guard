@@ -180,14 +180,17 @@ enum Coach {
 
     // MARK: Code
 
-    /// Feedback on the code. Before the code works, only the checks speak: they know the exact result, and the model described
-    /// mistakes wrongly in tests. After that the model adds a remark. It can be wrong, so the screen says who speaks.
-    static func review(_ lesson: Lesson, code: String, result: PythonRunner.Result) async -> String {
+    /// What the checks say. They know the exact result, so this needs no model and no wait.
+    static func review(_ lesson: Lesson, _ result: PythonRunner.Result) -> String {
         if let error = result.error { return "Your code stops here.\n\n\(error)" }
-        if let index = result.checks.firstIndex(where: { !$0.passed }) {
-            let detail = result.checks[index].detail
-            return (detail.isEmpty ? "" : detail + "\n\n") + lesson.checks[index].nudge
-        }
+        guard let index = result.checks.firstIndex(where: { !$0.passed }) else { return "Every check passed." }
+        let detail = result.checks[index].detail
+        return (detail.isEmpty ? "" : detail + "\n\n") + lesson.checks[index].nudge
+    }
+
+    /// The model adds a remark, only to code that works: it described mistakes wrongly in tests. It can be wrong here too, so the
+    /// screen says who speaks. Nobody has to wait for it.
+    static func remark(_ lesson: Lesson, code: String) async -> String? {
         #if canImport(FoundationModels)
         if #available(macOS 26, *), isAvailable {
             let session = LanguageModelSession(model: model, instructions: """
@@ -204,14 +207,14 @@ enum Coach {
             One correct answer:
             \(shortened(lesson.solution, to: 3000))
 
-            The student's code is correct. Name one exact choice in it that works well, and say why. If the correct answer does \
+            The code works, so do not say that it is correct. Begin with "You". Name one exact choice in it that works well, and say why. If the correct answer does \
             something in a clearly simpler way, name it. Do not suggest changes to what the code does.
             """
             let answer = try? await limited { try await session.respond(to: request, options: GenerationOptions(samplingMode: .greedy)).content }
-            if let answer, let remark = usable(answer, from: 30, to: 450) { return "Every check passed.\n\nFrom the model, which can be wrong: " + remark }
+            if let answer, let remark = usable(answer, from: 30, to: 450) { return "From the model, which can be wrong: " + remark }
         }
         #endif
-        return "Every check passed."
+        return nil
     }
 
     #if canImport(FoundationModels)

@@ -29,8 +29,11 @@ enum PythonRunner {
 
     /// Gets JSON with the code and the checks, and prints JSON. Each check runs the code again, so one check cannot disturb the next.
     static let harness = #"""
-    import io, json, sys, traceback
+    import io, json, sys, traceback, types
     job = json.load(sys.stdin)
+    if job["libraries"]:
+        module = sys.modules["libraries"] = types.ModuleType("libraries")
+        exec(job["libraries"], module.__dict__)
     real = sys.stdout
 
     class Screen(io.StringIO):
@@ -95,14 +98,20 @@ enum PythonRunner {
     """#
 
     static func run(_ code: String, checks: [String] = []) async -> Result {
-        await withCheckedContinuation { done in
-            DispatchQueue.global(qos: .userInitiated).async { done.resume(returning: start(code, checks)) }
+        let process = Process()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { done in
+                DispatchQueue.global(qos: .userInitiated).async { done.resume(returning: start(process, code, checks)) }
+            }
+        } onCancel: {
+            // The person typed on, so nobody needs this answer. Without this, endless loops would pile up.
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
         }
     }
 
-    private static func start(_ code: String, _ checks: [String]) -> Result {
+    private static func start(_ process: Process, _ code: String, _ checks: [String]) -> Result {
         guard let interpreter else { return Result(error: "There is no Python on this Mac. Install it from python.org, and open this window again.") }
-        let process = Process(), input = Pipe(), output = Pipe()
+        let input = Pipe(), output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
         // -I leaves out the settings and the folders of the person. -B writes no cache.
         process.arguments = ["-p", rules, interpreter, "-I", "-B", "-X", "utf8", "-c", harness]
@@ -111,7 +120,9 @@ enum PythonRunner {
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
-        guard let job = try? JSONSerialization.data(withJSONObject: ["code": code, "checks": checks]) else { return Result(error: "The code could not be read.") }
+        guard let job = try? JSONSerialization.data(withJSONObject: [
+            "code": code, "checks": checks, "libraries": code.contains("fastapi") || code.contains("pydantic") ? libraries : "",
+        ]) else { return Result(error: "The code could not be read.") }
         do { try process.run() } catch { return Result(error: "Python did not start: \(error.localizedDescription)") }
         let stop = DispatchWorkItem { kill(process.processIdentifier, SIGKILL) }
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: stop)

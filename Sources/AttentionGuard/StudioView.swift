@@ -347,11 +347,17 @@ struct CoursePath: View {
     private var chapters: [String] { Lesson.all.map(\.chapter).reduce(into: []) { if $0.last != $1 { $0.append($1) } } }
 
     var body: some View {
+        ScrollViewReader { scroll in
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 ForEach(chapters, id: \.self) { chapter in
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(chapter).font(.headline)
+                        HStack {
+                            Text(chapter).font(.headline)
+                            Spacer()
+                            let lessons = Lesson.all.filter { $0.chapter == chapter }
+                            Text("\(lessons.filter { finished.contains($0.id) }.count) of \(lessons.count)").font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                        }
                         ForEach(Lesson.all.filter { $0.chapter == chapter }) { lesson in
                             let isDone = finished.contains(lesson.id)
                             HStack(spacing: 10) {
@@ -359,6 +365,7 @@ struct CoursePath: View {
                                 Text(lesson.title).fontWeight(lesson == current ? .semibold : .regular)
                             }
                             .foregroundStyle(isDone || lesson == current ? .primary : .secondary)
+                            .id(lesson.id)
                             .accessibilityElement(children: .combine)
                             .accessibilityValue(isDone ? "Done" : lesson == current ? "Now" : "Later")
                         }
@@ -368,7 +375,9 @@ struct CoursePath: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: 280, height: 440)
+        .onAppear { scroll.scrollTo(current.id, anchor: .center) }
+        }
+        .frame(width: 300, height: 480)
     }
 }
 
@@ -385,7 +394,10 @@ struct ChallengePage: View {
     @State private var passed: [Bool]?
     @State private var review: String?
     @State private var isChecking = false
-    @State private var isReviewing = false
+    /// The last code that ran in the background. If the person checks this code, the answer is already here.
+    @State private var known: (code: String, result: PythonRunner.Result)?
+    /// The model starts to read as soon as the code works, also before the person checks it.
+    @State private var remark: (code: String, words: Task<String?, Never>)?
     @State private var hintsShown = 0
     @State private var showsGoal = false
     /// After the person solved it, one good answer to compare with.
@@ -404,11 +416,12 @@ struct ChallengePage: View {
         }
         // Runs the code shortly after the last key.
         .task(id: code) {
-            try? await Task.sleep(for: .milliseconds(600))
-            guard !Task.isCancelled else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, known?.code != code else { return }
             keep()
-            let new = await PythonRunner.run(code)
-            if !Task.isCancelled { result = new }
+            let new = await PythonRunner.run(code, checks: lesson.checks.map(\.test))
+            guard !Task.isCancelled else { return }
+            learn(new, for: code)
         }
         .task { expected = await PythonRunner.run(lesson.solution) }
         .onDisappear(perform: keep)
@@ -416,11 +429,17 @@ struct ChallengePage: View {
 
     // MARK: Left: what to build
 
+    /// A long task is easier to work through with one sentence on each line.
+    private var sentences: [String] {
+        guard lesson.brief.count > 260 else { return [lesson.brief] }
+        return lesson.brief.replacing(#/\. (?=[A-Z])/#, with: ".\n").components(separatedBy: "\n")
+    }
+
     /// Shows calls, names with a line in them, and texts in quotes as code, so they stand out from the sentence.
-    private var brief: AttributedString {
-        var text = AttributedString(lesson.brief)
+    private func marked(_ brief: String) -> AttributedString {
+        var text = AttributedString(brief)
         let code = #/\{[^{}]*(\{[^{}]*\}[^{}]*)*\}|[A-Za-z_.]+\([^()]*\)|"[^"]*"|\b[A-Za-z]+_[A-Za-z_]+\b/#
-        for match in lesson.brief.matches(of: code) {
+        for match in brief.matches(of: code) {
             if let range = Range(match.range, in: text) { text[range].font = .system(size: 12.5, design: .monospaced).weight(.medium) }
         }
         return text
@@ -434,11 +453,14 @@ struct ChallengePage: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Challenge \(lesson.number)").font(.callout).foregroundStyle(.secondary)
                             Text(lesson.title).font(.title.bold()).fixedSize(horizontal: false, vertical: true)
-                            Text(brief).lineSpacing(5).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
+                            VStack(alignment: .leading, spacing: 8) {
+                                ForEach(Array(sentences.enumerated()), id: \.offset) { Text(marked($1)).lineSpacing(5) }
+                            }
+                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
                         }
                         VStack(alignment: .leading, spacing: 10) {
                             ForEach(Array(lesson.checks.enumerated()), id: \.offset) { index, check in
-                                goalRow(check, state: passed.flatMap { $0.indices.contains(index) ? $0[index] : nil })
+                                goalRow(check, state: passed.map { $0[index] } ?? (isMet(index) ? true : nil))
                             }
                         }
                         ForEach(0..<hintsShown, id: \.self) { index in
@@ -448,11 +470,7 @@ struct ChallengePage: View {
                             }
                             .transition(.opacity)
                         }
-                        if isReviewing {
-                            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading your code").foregroundStyle(.secondary) }
-                        } else if let review {
-                            Remark(title: isSolved ? "It works" : "Not there yet", text: review, isGood: isSolved)
-                        }
+                        if let review { Remark(title: isSolved ? "It works" : "Not there yet", text: review, isGood: isSolved) }
                         Color.clear.frame(height: 1).id("end")
                     }
                     .padding(24)
@@ -516,7 +534,7 @@ struct ChallengePage: View {
                 }
                 .mainButton()
                 .keyboardShortcut(.return, modifiers: .command)
-                .disabled(isChecking || isReviewing)
+                .disabled(isChecking)
                 .help("Command-Return")
             }
             .padding(.horizontal, 20)
@@ -573,32 +591,57 @@ struct ChallengePage: View {
         review = nil
     }
 
+    /// A goal turns green while the person types. It turns red only after they ask for a check.
+    private func isMet(_ index: Int) -> Bool {
+        guard let checks = known?.result.checks, checks.indices.contains(index) else { return false }
+        return checks[index].passed
+    }
+
+    private func isRight(_ result: PythonRunner.Result) -> Bool {
+        result.checks.count == lesson.checks.count && result.checks.allSatisfy(\.passed)
+    }
+
+    private func learn(_ new: PythonRunner.Result, for code: String) {
+        withAnimation(.snappy) { known = (code, new) }
+        result = new
+        guard isRight(new), remark?.code != code else { return }
+        remark?.words.cancel()
+        remark = (code, Task { await Coach.remark(lesson, code: code) })
+    }
+
     private func main() {
         if isSolved { return done(Proof(method: .coded, text: code)) }
+        showsGoal = false
+        if let known, known.code == code { return judge(known.result) }
         isChecking = true
         forget()
-        showsGoal = false
         Task {
             let code = code
             let answer = await PythonRunner.run(code, checks: lesson.checks.map(\.test))
-            // Without an answer, for example after an endless loop, no check passed.
-            let results = answer.checks.count == lesson.checks.count ? answer.checks.map(\.passed) : lesson.checks.map { _ in false }
-            result = answer
             isChecking = false
-            isReviewing = true
-            withAnimation(.snappy) { passed = results }
-            let words = await Coach.review(lesson, code: code, result: answer)
-            isReviewing = false
-            // The person can type again while the coach still reads.
-            guard passed == results, self.code == code else { return }
-            withAnimation(.snappy) { review = words }
-            guard results.allSatisfy({ $0 }) else { return }
-            do {
-                try journal.save(.code, title: "Python \(lesson.number): \(lesson.title)", body: "\(lesson.brief)\n\n```python\n\(code.trimmingCharacters(in: .newlines))\n```\n\n\(words)")
-                try journal.finish(lesson)
-                journal.keep(nil, as: .code)
-            } catch { say("The code could not be saved: \(error.localizedDescription)") }
+            learn(answer, for: code)
+            judge(answer)
         }
+    }
+
+    private func judge(_ answer: PythonRunner.Result) {
+        // Without an answer, for example after an endless loop, no check passed.
+        let results = answer.checks.count == lesson.checks.count ? answer.checks.map(\.passed) : lesson.checks.map { _ in false }
+        let words = Coach.review(lesson, answer)
+        withAnimation(.snappy) { (passed, review) = (results, words) }
+        guard isRight(answer) else { return }
+        do {
+            let body = "\(lesson.brief)\n\n```python\n\(code.trimmingCharacters(in: .newlines))\n```\n\n\(words)"
+            let file = try journal.save(.code, title: "Python \(lesson.number): \(lesson.title)", body: body)
+            try journal.finish(lesson)
+            journal.keep(nil, as: .code)
+            // The person can go on at once. The remark comes when it is ready, and also goes into the journal.
+            Task {
+                guard let more = await remark?.words.value else { return }
+                withAnimation(.snappy) { review = words + "\n\n" + more }
+                try? journal.add(more, to: file)
+            }
+        } catch { say("The code could not be saved: \(error.localizedDescription)") }
     }
 
     private func keep() {

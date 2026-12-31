@@ -5,7 +5,7 @@ A Mac app that blocks sites with feeds, all the time. To unblock one, you earn i
 - **Say it.** Say "I'm being naughty, and I want to use LinkedIn" on camera. This works only on a public network,
   because at home nobody hears you.
 - **Write it.** Answer a question in at least 800 characters.
-- **Build it.** Take the next lesson of a Python course, and solve its challenge. The 24 lessons go from `print` to backends
+- **Build it.** Take the next lesson of a Python course, and solve its challenge. The 110 lessons go from `print` to backends
   and AI. The editor has live output, checks and hints.
 
 You then get up to 60 minutes. Download the app for free at
@@ -42,13 +42,15 @@ blocked. It stops after 5 minutes without input, during sleep, and while a site 
 The daemon knows a network by the hardware address of its router. It asks nothing of location services. You say once for
 each network if it is home or public. "Home" is always accepted. To change it back to public, you must write or code.
 
-The lessons are in `Lessons.swift`. Their checks decide if code is correct. The language model of macOS only adds a
+The lessons are plain text in the files `Course01…` to `Course10…`. `Lessons.swift` explains the format and has the order. The code
+runs with all checks shortly after each key, so the result is ready before you ask for it. The checks decide if code is correct. The language model of macOS only adds a
 remark. For a post, the rules check the length and the words. The model then says which kind
 of text it is, and finds the question that it answers among four. This works better than to ask a small model if a text is good. The model needs
 macOS 26 and Apple Intelligence. Without it, only the rules apply.
 
 The code of a lesson runs with the Python of the Mac (3.9 or later, from python.org, Homebrew or the developer tools), in a
-sandbox without network and without writing files. It is stopped after 5 seconds. macOS has no Python of its own.
+sandbox without network and without writing files. It is stopped after 5 seconds. `PythonLibraries.swift` has small stand-ins for FastAPI and Pydantic, so those
+lessons need no installation. macOS has no Python of its own.
 
 `VoiceGate.minimum` sets how loud the sentence must be. It is relative to the microphone, not a true
 sound pressure level, because a Mac does not know that.

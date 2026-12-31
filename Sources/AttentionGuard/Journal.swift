@@ -48,7 +48,8 @@ final class Journal {
         entries = files.filter { $0.pathExtension == "md" }.compactMap(Self.read).sorted { $0.date > $1.date }
     }
 
-    func save(_ kind: Entry.Kind, title: String, body: String, date: Date = Date()) throws {
+    @discardableResult
+    func save(_ kind: Entry.Kind, title: String, body: String, date: Date = Date()) throws -> URL {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let day = date.formatted(.iso8601.year().month().day())
         let words = title.lowercased().split { !$0.isLetter && !$0.isNumber }.prefix(8).joined(separator: "-")
@@ -59,6 +60,14 @@ final class Journal {
         }
         let text = "---\nkind: \(kind.rawValue)\ntitle: \(title)\ndate: \(date.formatted(.iso8601))\n---\n\n\(body)\n"
         try Data(text.utf8).write(to: file, options: .atomic)
+        load()
+        return file
+    }
+
+    /// For the remark of the model, which comes after the entry is saved.
+    func add(_ words: String, to file: URL) throws {
+        let text = try String(contentsOf: file, encoding: .utf8)
+        try Data((text + "\n" + words + "\n").utf8).write(to: file, options: .atomic)
         load()
     }
 

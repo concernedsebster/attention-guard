@@ -39,6 +39,7 @@ enum DebugTools {
     private static func solve() async {
         let check = { (name: String, passed: Bool) in print(passed ? "PASS" : "FAIL", name) }
         print("Python:", PythonRunner.interpreter ?? "none")
+        // The real app must run every lesson, because only here the Python sandbox is on.
         for lesson in Lesson.all {
             var examples = true
             for case .code(let code, let wanted) in lesson.idea {
@@ -99,10 +100,11 @@ enum DebugTools {
             Coach.steps.forEach { print("     " + $0) }
         }
         print("Posts judged correctly: \(right) of \(texts.count)")
-        let lesson = Lesson.all[3]
+        let lesson = Lesson.all.first { $0.id == "functions" }!
         for (name, code) in [("a mistake", lesson.starter.replacingOccurrences(of: "pass", with: "print(name)")), ("the answer", lesson.solution)] {
             let result = await PythonRunner.run(code, checks: lesson.checks.map(\.test))
-            print("\nReview of \(name):", await Coach.review(lesson, code: code, result: result))
+            print("\nReview of \(name):", Coach.review(lesson, result))
+            if result.checks.allSatisfy(\.passed) { print(await Coach.remark(lesson, code: code) ?? "The model says nothing.") }
         }
     }
 
