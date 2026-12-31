@@ -68,6 +68,11 @@ final class GuardClient: @unchecked Sendable {
         try await call { $0.removeSite(id, proof: data, reply: $1) }
     }
 
+    func setNetwork(isHome: Bool, proof: Proof? = nil) async throws {
+        let data = try proof.map { try JSONEncoder().encode($0) }
+        try await call { $0.setNetwork(isHome: isHome, proof: data, reply: $1) }
+    }
+
     func uninstall(proof: Proof) async throws {
         let data = try JSONEncoder().encode(proof)
         try await call { $0.uninstall(proof: data, reply: $1) }

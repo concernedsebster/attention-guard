@@ -21,10 +21,15 @@ public protocol GuardSystem: AnyObject {
     func secondsSinceInput() -> TimeInterval
     func loadSecondsSaved() -> TimeInterval
     func storeSecondsSaved(_ seconds: TimeInterval)
+    /// The routers that this Mac is connected to. Empty without a network.
+    func currentRouters() -> Set<String>
+    /// Every router that the person named. True means home.
+    func loadNetworks() -> [String: Bool]
+    func saveNetworks(_ networks: [String: Bool]) throws
 }
 
 public enum GuardError: LocalizedError, Equatable {
-    case unknownSite, badAddress(String), badDuration, notProven
+    case unknownSite, badAddress(String), badDuration, notProven, noNetwork
 
     public var errorDescription: String? {
         switch self {
@@ -32,6 +37,7 @@ public enum GuardError: LocalizedError, Equatable {
         case .badAddress(let text): return "“\(text)” is not a website address that can be blocked."
         case .badDuration: return "Choose a time from \(Guard.minUnlockMinutes) to \(Guard.maxUnlockMinutes) minutes."
         case .notProven: return "The unlock challenge was not completed."
+        case .noNetwork: return "This Mac is not connected to a network."
         }
     }
 }
@@ -58,6 +64,7 @@ public final class Engine {
     private var secondsSaved: TimeInterval
     private var storedSecondsSaved: TimeInterval
     private var lastTick: TimeInterval?
+    private var networks: [String: Bool]
 
     static let drainSeconds: TimeInterval = 20
     static let firewallCheckSeconds: TimeInterval = 60
@@ -77,6 +84,22 @@ public final class Engine {
         sites = system.loadSiteIDs().compactMap(SiteCatalog.resolve)
         secondsSaved = system.loadSecondsSaved()
         storedSecondsSaved = secondsSaved
+        networks = system.loadNetworks()
+    }
+
+    public var place: Place { Place(routers: system.currentRouters(), known: networks) }
+
+    /// Home is the strict answer, so it is always accepted. To take it back, the person needs a challenge.
+    public func setNetwork(isHome: Bool, proof: Proof?) throws {
+        let routers = system.currentRouters()
+        guard !routers.isEmpty else { throw GuardError.noNetwork }
+        if !isHome, place == .home {
+            guard let proof, proof.isValid(for: Phrase.uninstallTarget, at: .home) else { throw GuardError.notProven }
+        }
+        var updated = networks
+        routers.forEach { updated[$0] = isHome }
+        try system.saveNetworks(updated)
+        networks = updated
     }
 
     public var blockedHosts: [String] {
@@ -88,7 +111,7 @@ public final class Engine {
         return GuardStatus(version: Guard.version, entries: sites.map { site in
             GuardStatus.Entry(site: site, secondsLeft: deadlines[site.id].map { max(0, Int(($0 - now).rounded(.up))) },
                               secondsTotal: deadlines[site.id] == nil ? nil : totals[site.id])
-        }, fault: fault, secondsSaved: Int(secondsSaved))
+        }, fault: fault, secondsSaved: Int(secondsSaved), place: place)
     }
 
     public func add(_ inputs: [String]) throws {
@@ -107,7 +130,7 @@ public final class Engine {
     public func unlock(_ id: String, minutes: Int, proof: Proof) throws {
         guard let site = sites.first(where: { $0.id == id }) else { throw GuardError.unknownSite }
         guard (Guard.minUnlockMinutes...Guard.maxUnlockMinutes).contains(minutes) else { throw GuardError.badDuration }
-        guard proof.isValid(for: site) else { throw GuardError.notProven }
+        guard proof.isValid(for: site, at: place) else { throw GuardError.notProven }
         deadlines[id] = system.steadyTime() + TimeInterval(minutes * 60)
         totals[id] = minutes * 60
         addresses[id, default: []].forEach { draining[$0] = nil }
@@ -123,7 +146,7 @@ public final class Engine {
 
     public func remove(_ id: String, proof: Proof) throws {
         guard let site = sites.first(where: { $0.id == id }) else { throw GuardError.unknownSite }
-        guard proof.isValid(for: site) else { throw GuardError.notProven }
+        guard proof.isValid(for: site, at: place) else { throw GuardError.notProven }
         let updated = sites.filter { $0.id != id }
         try system.saveSiteIDs(updated.map(\.id))
         sites = updated

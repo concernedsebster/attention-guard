@@ -42,7 +42,7 @@ final class Capture {
         case preparing, listening
         case missed(String)
         case passed(String)
-        /// Camera, microphone or speech is missing. The person types a reason instead.
+        /// Camera, microphone or speech is missing. The person chooses another way.
         case unavailable(String)
     }
 
@@ -117,7 +117,7 @@ final class Capture {
     func begin(_ site: Site) async {
         self.site = site
         #if DEBUG
-        // Check the screens without using the camera: AG_CAMERA=off types a reason, AG_CAMERA=idle, almost or quiet waits, AG_CAMERA=missed or passed ends.
+        // Check the screens without using the camera: AG_CAMERA=off has no camera, AG_CAMERA=idle, almost or quiet waits, AG_CAMERA=missed or passed ends.
         switch ProcessInfo.processInfo.environment["AG_CAMERA"] {
         case "off": return fail("This Mac has no camera that works right now.")
         case "idle": state = .listening; heard = "I'm being naughty"; showsFace = true; meter.update(-27); return

@@ -33,14 +33,17 @@ func render(_ hits: [Hit], seconds: Double, to path: String) throws {
     try AVAudioFile(forWriting: URL(fileURLWithPath: path), settings: settings).write(from: buffer)
 }
 
-// Unlock: a light click, and then the shackle springs up with a small bright ring.
-try render([
-    Hit(time: 0, tones: [(420, 0.012, 0.5), (1900, 0.006, 0.4)], noise: 0.9, noiseFade: 0.004),
-    Hit(time: 0.055, tones: [(260, 0.022, 0.6), (1480, 0.045, 0.35), (2960, 0.06, 0.22), (4700, 0.035, 0.1)], noise: 0.8, noiseFade: 0.006),
-], seconds: 0.35, to: "scripts/sounds/unlock.wav")
+// Both sounds start with the same note. The second note tells them apart: up is open, down is closed.
+let start = Hit(time: 0, tones: [(660, 0.026, 0.6), (1980, 0.008, 0.25)], noise: 0.6, noiseFade: 0.004)
 
-// Lock: the shackle slides in, and then a deep, firm click.
+// Unlock: the shackle springs up with a small bright ring, an octave above the first note.
 try render([
-    Hit(time: 0, tones: [(900, 0.006, 0.25)], noise: 0.45, noiseFade: 0.008),
-    Hit(time: 0.07, tones: [(150, 0.035, 0.9), (330, 0.022, 0.6), (1250, 0.012, 0.35), (2300, 0.01, 0.15)], noise: 1, noiseFade: 0.005),
-], seconds: 0.3, to: "scripts/sounds/lock.wav")
+    start,
+    Hit(time: 0.075, tones: [(1320, 0.06, 0.8), (2640, 0.045, 0.22), (3960, 0.03, 0.08)], noise: 0.45, noiseFade: 0.004),
+], seconds: 0.4, to: "scripts/sounds/unlock.wav")
+
+// Lock: a deep, firm click, more than an octave below the first note.
+try render([
+    start,
+    Hit(time: 0.075, tones: [(165, 0.04, 0.9), (330, 0.028, 0.6), (990, 0.01, 0.2)], noise: 0.9, noiseFade: 0.005),
+], seconds: 0.32, to: "scripts/sounds/lock.wav")

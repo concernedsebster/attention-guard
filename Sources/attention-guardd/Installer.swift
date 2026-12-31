@@ -3,7 +3,7 @@ import Security
 import GuardCore
 
 enum Installer {
-    static func install(app: String, sites: [String]) throws {
+    static func install(app: String, sites: [String], isHome: Bool?) throws {
         guard geteuid() == 0 else { throw SystemFailure("Installation needs an administrator.") }
         let files = FileManager.default
         let rootOnly: [FileAttributeKey: Any] = [.posixPermissions: 0o755, .ownerAccountID: 0, .groupOwnerAccountID: 0]
@@ -31,6 +31,14 @@ enum Installer {
         var ids = system.loadSiteIDs()
         for site in sites.compactMap(SiteCatalog.resolve) where !ids.contains(site.id) { ids.append(site.id) }
         try system.saveSiteIDs(ids)
+
+        // Only for a network without an answer. A reinstall must not be a way to change "home".
+        let routers = system.currentRouters()
+        var networks = system.loadNetworks()
+        if let isHome, Place(routers: routers, known: networks) == .new {
+            for router in routers where networks[router] == nil { networks[router] = isHome }
+            try system.saveNetworks(networks)
+        }
 
         let backup = Guard.supportPath + "/hosts.original"
         if !files.fileExists(atPath: backup) { try? files.copyItem(atPath: "/private/etc/hosts", toPath: backup) }

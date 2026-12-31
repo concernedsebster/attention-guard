@@ -22,8 +22,11 @@ public struct GuardStatus: Codable, Equatable, Sendable {
     public let fault: String?
     /// Time the person used this Mac while every site on the list was blocked. Nil from an older daemon.
     public let secondsSaved: Int?
+    /// Where the Mac is. Nil from an older daemon.
+    public let place: Place?
 
-    public init(version: String, entries: [Entry], fault: String?, secondsSaved: Int? = nil) {
+    public init(version: String, entries: [Entry], fault: String?, secondsSaved: Int? = nil, place: Place? = nil) {
+        self.place = place
         self.version = version
         self.entries = entries
         self.fault = fault
@@ -38,6 +41,8 @@ public struct GuardStatus: Codable, Equatable, Sendable {
     func unlock(_ siteID: String, minutes: Int, proof: Data, reply: @escaping (String?) -> Void)
     func relock(_ siteID: String, reply: @escaping (String?) -> Void)
     func removeSite(_ siteID: String, proof: Data, reply: @escaping (String?) -> Void)
+    /// Says if the current network is home. The proof is necessary only to change "home" into "public".
+    func setNetwork(isHome: Bool, proof: Data?, reply: @escaping (String?) -> Void)
     func uninstall(proof: Data, reply: @escaping (String?) -> Void)
 }
 

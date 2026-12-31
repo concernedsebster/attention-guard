@@ -2,8 +2,9 @@ import Foundation
 
 /// What the person did to earn an unlock. The daemon checks this again.
 public struct Proof: Codable, Equatable, Sendable {
-    public enum Method: String, Codable, Sendable { case spoken, typed }
+    public enum Method: String, Codable, Sendable { case spoken, written, coded }
     public let method: Method
+    /// The words, the post, or the code.
     public let text: String
 
     public init(method: Method, text: String) {
@@ -11,20 +12,17 @@ public struct Proof: Codable, Equatable, Sendable {
         self.text = text
     }
 
-    public func isValid(for site: Site) -> Bool {
+    /// The daemon runs as root, so it never runs the code of the person. The app does that, without any privileges.
+    public func isValid(for site: Site, at place: Place) -> Bool {
         switch method {
-        case .spoken: return Phrase.matches(text, site: site)
-        case .typed: return Reason.problem(with: text) == nil
+        case .spoken: return place.allowsVoice && Phrase.matches(text, site: site)
+        case .written: return Post.problem(with: text) == nil
+        case .coded: return text.filter { !$0.isWhitespace }.count >= Guard.minCodeLength
         }
     }
 
     /// Used when the action is "remove Attention Guard" and not one site.
-    public var isValidForUninstall: Bool {
-        switch method {
-        case .spoken: return Phrase.matches(text, site: Phrase.uninstallTarget)
-        case .typed: return Reason.problem(with: text) == nil
-        }
-    }
+    public func isValidForUninstall(at place: Place) -> Bool { isValid(for: Phrase.uninstallTarget, at: place) }
 }
 
 public enum Phrase {
@@ -95,7 +93,8 @@ public enum Phrase {
     }
 }
 
-public enum Reason {
+/// The rules for a written answer that need no language model.
+public enum Post {
     public enum Problem: Equatable, Sendable {
         case tooShort(remaining: Int)
         case notRealSentences
@@ -108,12 +107,12 @@ public enum Reason {
 
     public static func problem(with text: String) -> Problem? {
         let length = length(of: text)
-        guard length >= Guard.minReasonLength else {
-            return .tooShort(remaining: Guard.minReasonLength - length)
+        guard length >= Guard.minPostLength else {
+            return .tooShort(remaining: Guard.minPostLength - length)
         }
         let words = Phrase.tokens(text)
-        // 250 characters of normal English is about 45 words, and about 30 different ones.
-        guard Set(words).count >= 18, words.allSatisfy({ $0.count <= 40 }) else { return .notRealSentences }
+        // 800 characters of normal English is about 145 words, and about 85 different ones.
+        guard Set(words).count >= 45, words.allSatisfy({ $0.count <= 40 }) else { return .notRealSentences }
         return nil
     }
 }

@@ -21,17 +21,37 @@ final class AppModel {
             guard panel != oldValue else { return }
             switch panel {
             case .pick:
-                // Start the slow parts now, so the camera is on when the person chooses.
-                capture = Capture()
-                capture.warmUp()
+                warmUp()
+            case .way:
+                if oldValue != .pick { warmUp() }
             case .challenge:
-                if oldValue != .pick { capture = Capture() }
+                if oldValue == nil { capture = Capture() }
             case nil:
                 capture.close()
             }
         }
     }
     private(set) var capture = Capture()
+    /// The window for writing and coding.
+    var studio: Studio?
+    let journal = Journal()
+
+    /// Starts the slow parts early, so the camera is on when the person chooses to speak.
+    private func warmUp() {
+        capture.close()
+        capture = Capture()
+        if place.allowsVoice { capture.warmUp() }
+    }
+
+    func open(_ kind: Journal.Entry.Kind, for goal: ChallengeGoal) {
+        panel = nil
+        studio = Studio(goal: goal, kind: kind)
+    }
+
+    var place: Place {
+        if case .ready(let status) = phase { return status.place ?? .offline }
+        return .offline
+    }
     /// True from the click on the lock until the sheet covers it.
     private(set) var isUnlocking = false
     /// The change that is on its way. The lock is closed during a change, and then shows the result.
@@ -134,9 +154,9 @@ final class AppModel {
     }
 
     /// Runs the daemon's installer as administrator. macOS shows its own password window.
-    func install(sites: [String]) {
+    func install(sites: [String], isHome: Bool?) {
         let daemon = Bundle.main.bundlePath + "/Contents/MacOS/attention-guardd"
-        let command = ([daemon, "install", Bundle.main.bundlePath] + sites).map(Shell.quote).joined(separator: " ")
+        let command = ([daemon, "install", Bundle.main.bundlePath] + (isHome.map { [$0 ? "--home" : "--away"] } ?? []) + sites).map(Shell.quote).joined(separator: " ")
         let source = "do shell script \(Shell.appleScriptString(command)) with prompt "
             + Shell.appleScriptString("Attention Guard needs your password to block sites for the whole Mac.")
             + " with administrator privileges"
@@ -158,6 +178,11 @@ final class AppModel {
             await refresh()
         }
     }
+
+    /// True until the person answered the question about the network once. The daemon keeps the answers.
+    var asksForNetwork: Bool { !FileManager.default.fileExists(atPath: Guard.supportPath + "/networks.json") }
+
+    func setNetwork(isHome: Bool) { perform { try await $0.setNetwork(isHome: isHome) } }
 
     func add(_ input: String) { perform { try await $0.add([input]) } }
 
@@ -199,6 +224,7 @@ final class AppModel {
 
     func finish(_ goal: ChallengeGoal, proof: Proof, minutes: Int) {
         panel = nil
+        studio = nil
         switch goal {
         case .unblock(let site):
             // The time that the sheet needs to go away.
@@ -206,24 +232,31 @@ final class AppModel {
         case .remove(let site): perform { try await $0.remove(site.id, proof: proof) }
         case .uninstall:
             perform { try await $0.uninstall(proof: proof) }
+        case .notHome: perform { try await $0.setNetwork(isHome: false, proof: proof) }
         }
     }
 }
 
 /// What the sheet shows. The id stays the same, so one sheet goes from the question to the challenge.
 enum Panel: Identifiable, Equatable {
-    case pick, challenge(ChallengeGoal)
+    case pick, way(ChallengeGoal), challenge(ChallengeGoal)
     var id: Int { 0 }
+}
+
+struct Studio: Identifiable, Equatable {
+    let id = UUID()
+    let goal: ChallengeGoal
+    let kind: Journal.Entry.Kind
 }
 
 /// Why the person takes the challenge.
 enum ChallengeGoal: Identifiable, Equatable {
-    case unblock(Site), remove(Site), uninstall
+    case unblock(Site), remove(Site), uninstall, notHome
 
     var site: Site {
         switch self {
         case .unblock(let site), .remove(let site): return site
-        case .uninstall: return Phrase.uninstallTarget
+        case .uninstall, .notHome: return Phrase.uninstallTarget
         }
     }
 
@@ -232,6 +265,7 @@ enum ChallengeGoal: Identifiable, Equatable {
         case .unblock(let site): return "Unblock \(site.name)"
         case .remove(let site): return "Remove \(site.name) from the list"
         case .uninstall: return "Remove Attention Guard"
+        case .notHome: return "Make this network public"
         }
     }
 

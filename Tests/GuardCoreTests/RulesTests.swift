@@ -40,22 +40,28 @@ final class RulesTests: XCTestCase {
     }
 
     func testUninstallProof() {
-        XCTAssertTrue(spoken("everything").isValidForUninstall)
-        XCTAssertFalse(spoken("X").isValidForUninstall)
+        XCTAssertTrue(spoken("everything").isValidForUninstall(at: .away))
+        XCTAssertFalse(spoken("X").isValidForUninstall(at: .away))
     }
 
-    static let reason = """
-    I need to reply to a recruiter who wrote to me yesterday about the design job in Austin. I will open my \
-    messages, send her two times that work for a call next week, and then close the tab. I will not read the \
-    feed or look at notifications while I am there today.
+    static let post = """
+    I used to think that being busy meant I was doing well. Every gap in the day got a tab, a feed or a message, \
+    and by dinner I could not say what any of it had been for. Last spring my phone broke for four days. I walked to \
+    the store without a podcast and noticed that the bakery on our corner had changed its sign. Small thing, but it \
+    bothered me, because the woman there told me it had been up since January.
+
+    So now I leave one hour empty after lunch. Sometimes I read, often I stare out of the window like a cat. The odd \
+    part is that my best ideas for work show up in that hour, never at the desk. I doubt this is a trick that fits \
+    everybody. Parents of small children would laugh at me. Still, I would tell a younger me to protect boredom the \
+    way he protects sleep, since both look useless from outside and both hold up the rest of the week.
     """
 
-    func testReason() {
-        XCTAssertNil(Reason.problem(with: Self.reason))
-        XCTAssertEqual(Reason.problem(with: "work"), .tooShort(remaining: 246))
-        XCTAssertNotNil(Reason.problem(with: String(repeating: " ", count: 400)))
-        XCTAssertEqual(Reason.problem(with: String(repeating: "a", count: 300)), .notRealSentences)
-        XCTAssertEqual(Reason.problem(with: String(repeating: "let me in ", count: 30)), .notRealSentences)
+    func testPost() {
+        XCTAssertNil(Post.problem(with: Self.post))
+        XCTAssertEqual(Post.problem(with: "work"), .tooShort(remaining: 796))
+        XCTAssertNotNil(Post.problem(with: String(repeating: " ", count: 1400)))
+        XCTAssertEqual(Post.problem(with: String(repeating: "a", count: 900)), .notRealSentences)
+        XCTAssertEqual(Post.problem(with: String(repeating: "let me in ", count: 90)), .notRealSentences)
     }
 
     func testHostsSectionWithoutEndMarkerKeepsUserLines() {

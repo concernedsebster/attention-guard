@@ -20,6 +20,9 @@ mkdir -p "$ROOT"
 sed '/BEGIN ATTENTION GUARD/,/END ATTENTION GUARD/d' /etc/hosts > "$ROOT/hosts"
 cp "$ROOT/hosts" "$ROOT/hosts.before"
 echo '["linkedin","x","substack","facebook","youtube"]' > "$ROOT/sites.json"
+# A made-up public network, where the sentence works. Write another name into "router" to move.
+echo cafe > "$ROOT/router"
+echo '{"cafe":false}' > "$ROOT/networks.json"
 "$DAEMON" requirement "$PWD/build/Attention Guard.app" > "$ROOT/client-requirement"
 cat > "$ROOT/agent.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

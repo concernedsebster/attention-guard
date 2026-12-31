@@ -1,16 +1,21 @@
 # Attention Guard
 
-A Mac app that blocks sites with feeds, all the time. To unblock one, you say
-"I'm being naughty, and I want to use LinkedIn" on camera. You then get up to 60 minutes.
+A Mac app that blocks sites with feeds, all the time. To unblock one, you earn it in one of three ways:
 
-Buy the finished app for $1.99 at [attentionguard.quireapp.fyi](https://attentionguard.quireapp.fyi), or build it
-yourself for free. The license is MIT.
+- **Say it.** Say "I'm being naughty, and I want to use LinkedIn" on camera. This works only on a public network,
+  because at home nobody hears you.
+- **Write it.** Answer a question in at least 800 characters.
+- **Build it.** Take the next lesson of a Python course, and solve its challenge. The 24 lessons go from `print` to backends
+  and AI. The editor has live output, checks and hints.
+
+You then get up to 60 minutes. Download the app for free at
+[attentionguard.quireapp.fyi](https://attentionguard.quireapp.fyi), or build it yourself. The license is MIT.
 
 ## How it works
 
 | Part | Location | Job |
 | --- | --- | --- |
-| App | `Sources/AttentionGuard` | The window, and the camera and microphone challenge |
+| App | `Sources/AttentionGuard` | The windows, the three challenges and the journal |
 | Daemon | `Sources/attention-guardd` | Runs as root, starts with the Mac, keeps the block in place |
 | Rules | `Sources/GuardCore` | Block list, sentence check, hosts file and firewall rules |
 | Speech | `Sources/GuardSpeech` | On-device speech recognition, and the voice gate that turns quiet speech into silence |
@@ -34,12 +39,26 @@ Unblock times are kept in memory only, so a restart blocks everything again.
 The daemon also counts the saved time: the time that someone uses the Mac while every site on the list is
 blocked. It stops after 5 minutes without input, during sleep, and while a site is open.
 
+The daemon knows a network by the hardware address of its router. It asks nothing of location services. You say once for
+each network if it is home or public. "Home" is always accepted. To change it back to public, you must write or code.
+
+The lessons are in `Lessons.swift`. Their checks decide if code is correct. The language model of macOS only adds a
+remark. For a post, the rules check the length and the words. The model then says which kind
+of text it is, and finds the question that it answers among four. This works better than to ask a small model if a text is good. The model needs
+macOS 26 and Apple Intelligence. Without it, only the rules apply.
+
+The code of a lesson runs with the Python of the Mac (3.9 or later, from python.org, Homebrew or the developer tools), in a
+sandbox without network and without writing files. It is stopped after 5 seconds. macOS has no Python of its own.
+
 `VoiceGate.minimum` sets how loud the sentence must be. It is relative to the microphone, not a true
 sound pressure level, because a Mac does not know that.
 
 ## Security and privacy
 
 - Speech recognition and face detection run on the Mac. Video and audio are not saved and not sent anywhere.
+- The language model runs on the Mac too. Posts, code and drafts are saved as files in
+  `~/Library/Application Support/Attention Guard/Journal`, and are not sent anywhere.
+- The answers about networks are in a file that only the administrator can read.
 - The app has no accounts and no analytics. The daemon asks the DNS server for the addresses of the sites on the list.
 - The daemon runs as root. It accepts orders only from the app that installed it, which macOS checks by signature.
   The hardened runtime stops other programs from loading code into the app.
@@ -71,10 +90,18 @@ To save a picture of every screen, in light and dark:
 ```bash
 mkdir -p build/check
 # Add AG_SCREENS=blocked,open to draw only some of them.
-AG_CHECK="$PWD/build/check" "build/Attention Guard.app/Contents/MacOS/AttentionGuard"
+AG_JOURNAL="$PWD/build/check/journal" AG_CHECK="$PWD/build/check" "build/Attention Guard.app/Contents/MacOS/AttentionGuard"
 ```
 
-To test clicks, the mouse drag and the trackpad swipe, start the test daemon, and then:
+To run every lesson with its examples, its start and its answer, and to see what the language model says about a few texts:
+
+```bash
+AG_SOLVE=1 AG_JOURNAL="$PWD/build/check/journal" "build/Attention Guard.app/Contents/MacOS/AttentionGuard"
+```
+
+`AG_SOLVE=model` runs only the part with the language model.
+
+`AG_JOURNAL` keeps checks away from your real journal. To test clicks, the mouse drag and the trackpad swipe, start the test daemon, and then:
 
 ```bash
 AG_TEST_ROOT="$PWD/build/test-root" AG_CHECK=none AG_TOUCH="$PWD/build/check" \

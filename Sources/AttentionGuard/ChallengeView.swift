@@ -3,13 +3,12 @@ import GuardCore
 import GuardSpeech
 import SwiftUI
 
-/// Step 1: say the sentence, or type a reason. Step 2, for an unblock only: choose the time.
+/// Step 1: say the sentence. Step 2, for an unblock only: choose the time.
 struct ChallengeView: View {
     let goal: ChallengeGoal
     @Environment(AppModel.self) private var model
     @State private var capture: Capture
     @State private var proof: Proof?
-    @State private var isTyping = false
 
     /// `capture` can already be warm.
     init(goal: ChallengeGoal, capture: Capture) {
@@ -19,40 +18,26 @@ struct ChallengeView: View {
 
     var body: some View {
         Group {
-            if proof == nil && !isTyping {
-                SpeakStep(goal: goal, capture: capture) { isTyping = true } cancel: { model.panel = nil }
-            } else {
+            if let proof {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(proof == nil ? goal.title : "How long do you want to unblock \(goal.site.name)?")
+                    Text("How long do you want to unblock \(goal.site.name)?")
                         .font(.title2.bold())
                         .fixedSize(horizontal: false, vertical: true)
-                    if let proof {
-                        TimeStep { model.finish(goal, proof: proof, minutes: $0) } cancel: { model.panel = nil }
-                    } else {
-                        TypeStep(notice: notice, action: goal.finalAction) { accept(Proof(method: .typed, text: $0)) } cancel: { model.panel = nil }
-                    }
+                    TimeStep { model.finish(goal, proof: proof, minutes: $0) } cancel: { model.panel = nil }
                 }
                 .padding(24)
+            } else {
+                SpeakStep(goal: goal, capture: capture) { model.panel = .way(goal) } cancel: { model.panel = nil }
             }
         }
         .frame(width: 480)
         .background(Color.paper)
         .task { await capture.begin(goal.site) }
         .onDisappear { capture.close() }
-        // "initial" matters: the camera can fail before the first update.
+        // "initial" matters: the test cameras can pass before the first update.
         .onChange(of: capture.state, initial: true) { _, state in
-            switch state {
-            case .passed(let text): accept(Proof(method: .spoken, text: text))
-            case .unavailable: isTyping = true
-            default: break
-            }
+            if case .passed(let text) = state { accept(Proof(method: .spoken, text: text)) }
         }
-        .onChange(of: isTyping) { _, typing in if typing { capture.close() } }
-    }
-
-    private var notice: String? {
-        if case .unavailable(let reason) = capture.state { return reason }
-        return nil
     }
 
     private func accept(_ proof: Proof) {
@@ -66,6 +51,7 @@ extension ChallengeGoal {
         case .unblock: return "Continue"
         case .remove: return "Remove from the list"
         case .uninstall: return "Remove Attention Guard"
+        case .notHome: return "Make this network public"
         }
     }
 }
@@ -74,7 +60,7 @@ extension ChallengeGoal {
 struct SpeakStep: View {
     let goal: ChallengeGoal
     let capture: Capture
-    let type: () -> Void
+    let another: () -> Void
     let cancel: () -> Void
     @State private var isSlow = false
 
@@ -107,7 +93,7 @@ struct SpeakStep: View {
                 // The space is always there, so the buttons do not move while words arrive.
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .topLeading)
                 HStack {
-                    Button("Type a reason instead", action: type).glassButton().controlSize(.large)
+                    Button("Choose another way", action: another).glassButton().controlSize(.large)
                     Spacer()
                     Button("Try again") { Task { await capture.listen() } }
                         .mainButton()
@@ -231,44 +217,6 @@ struct VoiceMeterView: View {
     }
 }
 
-struct TypeStep: View {
-    let notice: String?
-    let action: String
-    let done: (String) -> Void
-    let cancel: () -> Void
-    @State private var text = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let notice { Text(notice).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-            Text("Explain what you will do there, in at least \(Guard.minReasonLength) characters. Pasting is off.")
-                .fixedSize(horizontal: false, vertical: true)
-            ReasonEditor(text: $text)
-                .frame(height: 170)
-                .background(.primary.opacity(0.05))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            Text(status).font(.callout).monospacedDigit().foregroundStyle(.secondary)
-            HStack {
-                Button("Cancel", action: cancel).glassButton().controlSize(.large).keyboardShortcut(.cancelAction)
-                Spacer()
-                Button(action) { done(text) }
-                    .mainButton()
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(Reason.problem(with: text) != nil)
-            }
-            .padding(.top, 4)
-        }
-    }
-
-    private var status: String {
-        switch Reason.problem(with: text) {
-        case .tooShort(let remaining): return "\(remaining) characters to go"
-        case .notRealSentences: return "Use real sentences. Too many words repeat."
-        case nil: return "Your reason is long enough. It is not saved."
-        }
-    }
-}
-
 struct TimeStep: View {
     let done: (Int) -> Void
     let cancel: () -> Void
@@ -310,49 +258,4 @@ struct CameraPreview: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NSView, context: Context) {}
-}
-
-/// A text box that refuses paste, drops and predicted text.
-struct ReasonEditor: NSViewRepresentable {
-    @Binding var text: String
-
-    final class Editor: NSTextView {
-        override func paste(_ sender: Any?) { NSSound.beep() }
-        override func pasteAsPlainText(_ sender: Any?) { NSSound.beep() }
-        override func pasteAsRichText(_ sender: Any?) { NSSound.beep() }
-        override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { false }
-        override func readSelection(from pasteboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool { false }
-    }
-
-    final class Coordinator: NSObject, NSTextViewDelegate {
-        var parent: ReasonEditor
-        init(_ parent: ReasonEditor) { self.parent = parent }
-        func textDidChange(_ notification: Notification) {
-            parent.text = (notification.object as? NSTextView)?.string ?? ""
-        }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    func makeNSView(context: Context) -> NSScrollView {
-        let editor = Editor(frame: .zero)
-        editor.delegate = context.coordinator
-        editor.isRichText = false
-        editor.font = .systemFont(ofSize: 14)
-        editor.textContainerInset = NSSize(width: 8, height: 10)
-        editor.autoresizingMask = [.width]
-        editor.isVerticallyResizable = true
-        editor.inlinePredictionType = .no
-        editor.setAccessibilityLabel("Your reason")
-        editor.drawsBackground = false
-        editor.insertionPointColor = .labelColor
-        let scroll = NSScrollView()
-        scroll.drawsBackground = false
-        scroll.documentView = editor
-        scroll.hasVerticalScroller = true
-        DispatchQueue.main.async { editor.window?.makeFirstResponder(editor) }
-        return scroll
-    }
-
-    func updateNSView(_ scroll: NSScrollView, context: Context) { context.coordinator.parent = self }
 }

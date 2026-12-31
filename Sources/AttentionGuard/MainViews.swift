@@ -3,6 +3,8 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
 
     var body: some View {
         @Bindable var model = model
@@ -10,7 +12,7 @@ struct RootView: View {
             switch model.phase {
             case .loading: ProgressView().frame(height: 460)
             case .setup: SetupView().frame(height: 640)
-            case .repair: RepairView().frame(height: 460)
+            case .repair: RepairView().frame(height: model.asksForNetwork ? 600 : 460)
             case .ready(let status): HomeView(status: status)
             }
         }
@@ -28,10 +30,14 @@ struct RootView: View {
             Group {
                 switch panel {
                 case .pick: PickView()
+                case .way(let goal): WayView(goal: goal)
                 case .challenge(let goal): ChallengeView(goal: goal, capture: model.capture)
                 }
             }
             .environment(model)
+        }
+        .onChange(of: model.studio) { _, studio in
+            if studio == nil { dismissWindow(id: "studio") } else { openWindow(id: "studio") }
         }
         .alert("That did not work", isPresented: Binding(
             get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
@@ -122,8 +128,33 @@ struct SetupView: View {
     @State private var problem: String?
 
     private var sites: [Site] { SiteCatalog.all + custom }
+    /// The second step asks about the network.
+    @State private var asksForNetwork = false
+    @State private var isHome: Bool?
 
     var body: some View {
+        if asksForNetwork { network } else { list }
+    }
+
+    private var network: some View {
+        VStack(spacing: 0) {
+            Header(title: "Where are you right now?", detail: "At home it is harder to unblock a site.")
+            NetworkQuestion(isHome: $isHome).padding(24)
+            Spacer(minLength: 0)
+            VStack(spacing: 8) {
+                Button(action: start) { Text("Start blocking").frame(maxWidth: .infinity) }
+                    .mainButton()
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(isHome == nil)
+                Button("Back") { asksForNetwork = false }.glassButton().controlSize(.large)
+                Text("macOS asks for your password.").font(.callout).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 16)
+        }
+    }
+
+    private var list: some View {
         VStack(spacing: 0) {
             Header(title: "Choose what to block", detail: "The block stays on, also after a restart.")
             ScrollViewReader { scroll in
@@ -139,8 +170,9 @@ struct SetupView: View {
                         .toggleStyle(CheckRow())
                         AddressRow(text: $address, problem: $problem, action: "Add", submit: addTyped).padding(.vertical, 6)
                         Text("""
-                        To unblock a site later, you say on camera that you are being naughty. \
-                        Then you get up to 60 minutes. Video and audio stay on this Mac and are not saved.
+                        To unblock a site later, you answer a question in writing or solve a coding challenge. In public \
+                        you can also say on camera that you are being naughty. Then you get up to 60 minutes. \
+                        Everything stays on this Mac. Video and audio are not saved.
                         """)
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -153,14 +185,13 @@ struct SetupView: View {
                 .onChange(of: custom) { scroll.scrollTo(AddressRow.id, anchor: .bottom) }
             }
             VStack(spacing: 8) {
-                Button(action: start) {
-                    Text("Start blocking").frame(maxWidth: .infinity)
+                Button { if address.isEmpty || addTyped() { asksForNetwork = true } } label: {
+                    Text("Continue").frame(maxWidth: .infinity)
                 }
                 .mainButton()
                 // While an address is typed, Return adds it and must not start the setup.
                 .keyboardShortcut(address.isEmpty ? .defaultAction : nil)
                 .disabled(chosen.isEmpty && address.isEmpty)
-                Text("macOS asks for your password.").font(.callout).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 16)
@@ -182,15 +213,13 @@ struct SetupView: View {
         }
     }
 
-    /// An address that is typed but not added yet counts too.
-    private func start() {
-        guard address.isEmpty || addTyped() else { return }
-        model.install(sites: sites.map(\.id).filter(chosen.contains))
-    }
+    private func start() { model.install(sites: sites.map(\.id).filter(chosen.contains), isHome: isHome) }
 }
 
 struct RepairView: View {
     @Environment(AppModel.self) private var model
+    /// Most people update at home, and home is the strict answer.
+    @State private var isHome: Bool? = true
 
     var body: some View {
         VStack(spacing: 20) {
@@ -201,7 +230,8 @@ struct RepairView: View {
             """)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
-            Button { model.install(sites: []) } label: { Text("Reconnect").frame(width: 160) }
+            if model.asksForNetwork { NetworkQuestion(isHome: $isHome) }
+            Button { model.install(sites: [], isHome: model.asksForNetwork ? isHome : nil) } label: { Text("Reconnect").frame(width: 160) }
                 .mainButton()
                 .keyboardShortcut(.defaultAction)
         }
@@ -340,6 +370,7 @@ struct Countdown: View {
 struct HomeView: View {
     let status: GuardStatus
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
     @State private var address = ""
     @State private var problem: String?
 
@@ -399,6 +430,12 @@ struct HomeView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Self.margin)
+                .padding(.top, 8)
+            Button("Open your journal") { openWindow(id: "journal") }
+                .buttonStyle(.plain)
+                .font(.callout)
+                .underline()
                 .padding(.horizontal, Self.margin)
                 .padding(.top, 8)
                 .padding(.bottom, 22)
@@ -487,7 +524,7 @@ struct SiteRow: View {
 
     private func remove() {
         swipe.close()
-        model.panel = .challenge(.remove(entry.site))
+        model.panel = .way(.remove(entry.site))
     }
 }
 
@@ -527,7 +564,7 @@ struct PickView: View {
     }
 
     private func row(_ entry: GuardStatus.Entry) -> some View {
-        Button { model.panel = .challenge(.unblock(entry.site)) } label: {
+        Button { model.panel = .way(.unblock(entry.site)) } label: {
             Text(entry.site.name)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)

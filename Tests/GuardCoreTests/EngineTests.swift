@@ -47,6 +47,11 @@ final class FakeSystem: GuardSystem {
     func secondsSinceInput() -> TimeInterval { idle }
     func loadSecondsSaved() -> TimeInterval { savedSeconds }
     func storeSecondsSaved(_ seconds: TimeInterval) { savedSeconds = seconds }
+    var routers: Set<String> = ["cafe"]
+    var networks = ["cafe": false]
+    func currentRouters() -> Set<String> { routers }
+    func loadNetworks() -> [String: Bool] { networks }
+    func saveNetworks(_ networks: [String: Bool]) throws { self.networks = networks }
 }
 
 func spoken(_ name: String) -> Proof {
@@ -110,7 +115,7 @@ final class EngineTests: XCTestCase {
         XCTAssertThrowsError(try engine.unlock("x", minutes: 61, proof: spoken("X")))
         XCTAssertThrowsError(try engine.unlock("x", minutes: 0, proof: spoken("X")))
         XCTAssertThrowsError(try engine.unlock("x", minutes: 5, proof: spoken("LinkedIn")))
-        XCTAssertThrowsError(try engine.unlock("x", minutes: 5, proof: Proof(method: .typed, text: "please")))
+        XCTAssertThrowsError(try engine.unlock("x", minutes: 5, proof: Proof(method: .written, text: "please")))
         XCTAssertThrowsError(try engine.unlock("nope", minutes: 5, proof: spoken("X")))
         XCTAssertTrue(system.hosts.contains("\tx.com\n"))
     }
@@ -275,5 +280,39 @@ final class EngineTests: XCTestCase {
         XCTAssertTrue(system.hosts.contains("0.0.0.0\tnews.ycombinator.com\n"))
         XCTAssertThrowsError(try engine.add(["evil.com\n1.2.3.4 bank.com"]))
         XCTAssertThrowsError(try engine.add(["apple.com"]))
+    }
+
+    func testVoiceWorksOnlyInPublic() throws {
+        for routers in [["home"], ["cafe", "home"], ["unknown"], []] as [Set<String>] {
+            system.networks = ["cafe": false, "home": true]
+            system.routers = routers
+            engine = Engine(system: system)
+            XCTAssertThrowsError(try engine.unlock("x", minutes: 5, proof: spoken("X")), "\(routers)")
+            // Taking a site off the list must not be the easy way in.
+            XCTAssertThrowsError(try engine.remove("x", proof: spoken("X")), "\(routers)")
+            XCTAssertFalse(spoken("everything").isValidForUninstall(at: engine.place))
+            try engine.unlock("x", minutes: 5, proof: Proof(method: .written, text: RulesTests.post))
+            try engine.relock("x")
+            try engine.unlock("x", minutes: 5, proof: Proof(method: .coded, text: "const total = items.length;"))
+        }
+        system.routers = ["cafe"]
+        XCTAssertEqual(engine.place, .away)
+        try engine.unlock("x", minutes: 5, proof: spoken("X"))
+    }
+
+    func testHomeIsHardToTakeBack() throws {
+        system.routers = ["new"]
+        XCTAssertEqual(engine.place, .new)
+        try engine.setNetwork(isHome: false, proof: nil)
+        XCTAssertEqual(engine.place, .away)
+        try engine.setNetwork(isHome: true, proof: nil)
+        XCTAssertEqual(engine.status().place, .home)
+        XCTAssertThrowsError(try engine.setNetwork(isHome: false, proof: nil))
+        XCTAssertThrowsError(try engine.setNetwork(isHome: false, proof: spoken("everything")))
+        XCTAssertEqual(Engine(system: system).place, .home)
+        try engine.setNetwork(isHome: false, proof: Proof(method: .written, text: RulesTests.post))
+        XCTAssertEqual(engine.place, .away)
+        system.routers = []
+        XCTAssertThrowsError(try engine.setNetwork(isHome: true, proof: nil))
     }
 }

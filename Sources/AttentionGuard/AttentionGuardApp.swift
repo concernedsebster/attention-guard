@@ -23,11 +23,29 @@ struct AttentionGuardApp: App {
         .windowResizability(.contentSize)
         .commands {
             CommandGroup(after: .appInfo) {
-                Button("Remove Attention Guard…") { model.panel = .challenge(.uninstall) }
+                Button("Remove Attention Guard…") { model.panel = .way(.uninstall) }
                     .disabled(!model.isReady)
+                if model.place == .home {
+                    Button("This Network Is Not My Home…") { model.panel = .way(.notHome) }
+                } else {
+                    Button("This Network Is My Home") { model.setNetwork(isHome: true) }.disabled(!model.isReady || model.place == .offline)
+                }
             }
             CommandGroup(replacing: .newItem) {}
         }
+
+        Window("Challenge", id: "studio") {
+            if let studio = model.studio { StudioView(studio: studio).id(studio.id).environment(model) }
+        }
+        .defaultSize(width: 1240, height: 760)
+        .windowResizability(.contentMinSize)
+        // Only a choice in the main window opens it.
+        .commandsRemoved()
+
+        Window("Journal", id: "journal") { JournalView().environment(model) }
+            .defaultSize(width: 920, height: 640)
+            .windowResizability(.contentMinSize)
+            .keyboardShortcut("j", modifiers: .command)
     }
 }
 

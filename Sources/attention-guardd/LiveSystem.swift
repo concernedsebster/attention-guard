@@ -18,6 +18,9 @@ struct Locations {
     var sites: String { support + "/sites.json" }
     var requirement: String { support + "/client-requirement" }
     var secondsSaved: String { support + "/seconds-saved.json" }
+    var networks: String { support + "/networks.json" }
+    /// Only for tests: a file with the name of a made-up router.
+    var testRouter: String { support + "/router" }
     var pfToken: String { support + "/pf-token" }
 }
 
@@ -214,5 +217,21 @@ final class LiveSystem: GuardSystem {
 
     func storeSecondsSaved(_ seconds: TimeInterval) {
         try? JSONEncoder().encode([seconds]).write(to: URL(fileURLWithPath: locations.secondsSaved), options: .atomic)
+    }
+
+    func currentRouters() -> Set<String> {
+        guard locations.isTest else { return Router.current() }
+        let name = (try? String(contentsOfFile: locations.testRouter, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? [] : [name]
+    }
+
+    func loadNetworks() -> [String: Bool] {
+        FileManager.default.contents(atPath: locations.networks).flatMap { try? JSONDecoder().decode([String: Bool].self, from: $0) } ?? [:]
+    }
+
+    func saveNetworks(_ networks: [String: Bool]) throws {
+        try JSONEncoder().encode(networks).write(to: URL(fileURLWithPath: locations.networks), options: .atomic)
+        // The address of a router can tell where a home is, so other accounts on this Mac cannot read it.
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: locations.networks)
     }
 }

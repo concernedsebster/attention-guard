@@ -53,9 +53,13 @@ final class Service: NSObject, GuardService, NSXPCListenerDelegate {
         perform(reply) { try self.engine.remove(siteID, proof: self.decode(proof)) }
     }
 
+    func setNetwork(isHome: Bool, proof: Data?, reply: @escaping (String?) -> Void) {
+        perform(reply) { try self.engine.setNetwork(isHome: isHome, proof: proof.map(self.decode)) }
+    }
+
     func uninstall(proof: Data, reply: @escaping (String?) -> Void) {
         perform(reply) {
-            guard try self.decode(proof).isValidForUninstall else { throw GuardError.notProven }
+            guard try self.decode(proof).isValidForUninstall(at: self.engine.place) else { throw GuardError.notProven }
             try self.engine.tearDown()
             guard !self.locations.isTest else { return }
             Installer.removeFiles()
@@ -102,7 +106,9 @@ do {
     case "run":
         try runDaemon()
     case "install" where arguments.count >= 3:
-        try Installer.install(app: arguments[2], sites: Array(arguments.dropFirst(3)))
+        // The answer about the network can come before the sites.
+        let answer = arguments.dropFirst(3).first.flatMap { ["--home": true, "--away": false][$0] }
+        try Installer.install(app: arguments[2], sites: Array(arguments.dropFirst(answer == nil ? 3 : 4)), isHome: answer)
     case "requirement" where arguments.count == 3:
         print(try Installer.requirement(forAppAt: arguments[2]))
     default:
