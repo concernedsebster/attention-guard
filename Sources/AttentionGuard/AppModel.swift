@@ -28,12 +28,30 @@ final class AppModel {
                 if oldValue == nil { capture = Capture() }
             case nil:
                 capture.close()
+                if let opening, opening.studio == nil { takeBack() }
             }
         }
     }
     private(set) var capture = Capture()
     /// The window for writing and coding.
-    var studio: Studio?
+    var studio: Studio? {
+        didSet {
+            // The person closed the window and did not choose a time.
+            if let opening, let old = opening.studio, studio?.id != old { takeBack() }
+        }
+    }
+    /// The site that is already open while the person chooses the time.
+    private var opening: Opening?
+
+    private struct Opening {
+        let site: Site
+        /// The window that asked. Nil for the sheet with the camera.
+        let studio: UUID?
+        let isOpen: Task<Bool, Never>
+    }
+
+    /// If the app ends before the person chooses, the daemon blocks the site again after this time.
+    static let openingMinutes = 5
     let journal = Journal()
 
     /// Starts the slow parts early, so the camera is on when the person chooses to speak.
@@ -205,14 +223,7 @@ final class AppModel {
             }
             let status = await client.status()
             _ = await pause
-            if isDone, case .unblock = next {
-                Sounds.unlock.play()
-                justUnblocked = true
-                Task {
-                    try? await Task.sleep(for: .milliseconds(900))
-                    justUnblocked = false
-                }
-            }
+            if isDone, case .unblock = next { celebrate() }
             withAnimation(.snappy) {
                 change = nil
                 if let status, status.version == Guard.version { phase = .ready(status) }
@@ -222,13 +233,65 @@ final class AppModel {
         }
     }
 
+    /// The challenge is passed. Opens the site now, so the last click has nothing to wait for.
+    func prepare(_ goal: ChallengeGoal, proof: Proof, in studio: UUID? = nil) {
+        guard case .unblock(let site) = goal, opening == nil, change == nil, blockedEntries.contains(where: { $0.site.id == site.id }) else { return }
+        let client = client
+        opening = Opening(site: site, studio: studio, isOpen: Task {
+            // An error is not shown here. The last click tries again, and shows it.
+            do { try await client.unlock(site.id, minutes: Self.openingMinutes, proof: proof) } catch { return false }
+            await refresh()
+            return true
+        })
+    }
+
+    private func takeBack() {
+        guard let last = opening else { return }
+        opening = nil
+        Task {
+            guard await last.isOpen.value else { return }
+            do { try await client.relock(last.site.id) } catch { message = error.localizedDescription }
+            await refresh()
+        }
+    }
+
+    private func celebrate() {
+        Sounds.unlock.play()
+        justUnblocked = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(900))
+            justUnblocked = false
+        }
+    }
+
+    /// The site is open already. This only sets the time that the person chose.
+    private func keepOpen(_ site: Site, minutes: Int, proof: Proof) {
+        Task {
+            do { try await client.unlock(site.id, minutes: minutes, proof: proof) } catch {
+                message = error.localizedDescription
+                return await refresh()
+            }
+            let status = await client.status()
+            celebrate()
+            withAnimation(.snappy) { if let status, status.version == Guard.version { phase = .ready(status) } }
+            updateBadge()
+            restartWatch()
+        }
+    }
+
     func finish(_ goal: ChallengeGoal, proof: Proof, minutes: Int) {
+        // Takes it out first, so closing the window does not block the site again.
+        var early: Opening?
+        if case .unblock(let site) = goal, opening?.site.id == site.id { (early, opening) = (opening, nil) }
         panel = nil
         studio = nil
         switch goal {
         case .unblock(let site):
-            // The time that the sheet needs to go away.
-            run(.unblock(site), atLeast: .milliseconds(400)) { try await $0.unlock(site.id, minutes: minutes, proof: proof) }
+            Task {
+                if let early, await early.isOpen.value { return keepOpen(site, minutes: minutes, proof: proof) }
+                // The time that the sheet needs to go away.
+                run(.unblock(site), atLeast: .milliseconds(400)) { try await $0.unlock(site.id, minutes: minutes, proof: proof) }
+            }
         case .remove(let site): perform { try await $0.remove(site.id, proof: proof) }
         case .uninstall:
             perform { try await $0.uninstall(proof: proof) }

@@ -207,8 +207,8 @@ enum Coach {
             One correct answer:
             \(shortened(lesson.solution, to: 3000))
 
-            The code works, so do not say that it is correct. Begin with "You". Name one exact choice in it that works well, and say why. If the correct answer does \
-            something in a clearly simpler way, name it. Do not suggest changes to what the code does.
+            The code works, so do not say that it is correct. Begin with "You". Name one exact choice in it that works well, and say why. Do not compare it with the \
+            correct answer. Do not suggest changes to what the code does.
             """
             let answer = try? await limited { try await session.respond(to: request, options: GenerationOptions(samplingMode: .greedy)).content }
             if let answer, let remark = usable(answer, from: 30, to: 450) { return "From the model, which can be wrong: " + remark }

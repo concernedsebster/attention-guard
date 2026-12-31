@@ -106,6 +106,23 @@ final class EngineTests: XCTestCase {
         XCTAssertFalse(system.rules.contains("162.159.140.229"))
     }
 
+    /// The app opens a site when the challenge is passed, and sets the real time after that.
+    func testSecondUnlockOnlyChangesTheTime() throws {
+        try engine.unlock("x", minutes: 5, proof: spoken("X"))
+        let open = system.hosts
+        system.now += 60
+        try engine.unlock("x", minutes: 30, proof: spoken("X"))
+        XCTAssertEqual(system.hosts, open)
+        XCTAssertEqual(engine.status().entries.first { $0.id == "x" }?.secondsLeft, 1800)
+        XCTAssertEqual(engine.status().entries.first { $0.id == "x" }?.secondsTotal, 1800)
+        system.now += 1799
+        engine.tick()
+        XCTAssertFalse(system.hosts.contains("\tx.com\n"))
+        system.now += 1
+        engine.tick()
+        XCTAssertTrue(system.hosts.contains("\tx.com\n"))
+    }
+
     func testUnlockLiftsFirewall() throws {
         try engine.unlock("facebook", minutes: 5, proof: spoken("Facebook"))
         XCTAssertFalse(system.rules.contains("157.240.11.35"))

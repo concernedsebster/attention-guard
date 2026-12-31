@@ -41,7 +41,10 @@ struct ChallengeView: View {
     }
 
     private func accept(_ proof: Proof) {
-        if case .unblock = goal { self.proof = proof } else { model.finish(goal, proof: proof, minutes: 0) }
+        if case .unblock = goal {
+            self.proof = proof
+            model.prepare(goal, proof: proof)
+        } else { model.finish(goal, proof: proof, minutes: 0) }
     }
 }
 

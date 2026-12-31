@@ -10,8 +10,8 @@ struct StudioView: View {
     var body: some View {
         ZStack {
             switch studio.kind {
-            case .writing: WriteView(goal: studio.goal, journal: model.journal, done: accept)
-            case .code: CodeView(goal: studio.goal, journal: model.journal, done: accept)
+            case .writing: WriteView(goal: studio.goal, journal: model.journal, passed: prepare, done: accept)
+            case .code: CodeView(goal: studio.goal, journal: model.journal, passed: prepare, done: accept)
             }
             if let proof {
                 Color.paper.opacity(0.94).ignoresSafeArea()
@@ -33,6 +33,8 @@ struct StudioView: View {
         // The person closed the window. A newer studio keeps its place.
         .onDisappear { if model.studio?.id == studio.id { model.studio = nil } }
     }
+
+    private func prepare(_ proof: Proof) { model.prepare(studio.goal, proof: proof, in: studio.id) }
 
     private func accept(_ proof: Proof) {
         if case .unblock = studio.goal { self.proof = proof } else { model.finish(studio.goal, proof: proof, minutes: 0) }
@@ -65,6 +67,8 @@ struct Remark: View {
 struct WriteView: View {
     let goal: ChallengeGoal
     let journal: Journal
+    /// Called at once when the challenge is passed, before the person goes on.
+    let passed: (Proof) -> Void
     let done: (Proof) -> Void
 
     @State private var question: String
@@ -73,9 +77,10 @@ struct WriteView: View {
     @State private var isReading = false
     @State private var note: String?
 
-    init(goal: ChallengeGoal, journal: Journal, done: @escaping (Proof) -> Void) {
+    init(goal: ChallengeGoal, journal: Journal, passed: @escaping (Proof) -> Void, done: @escaping (Proof) -> Void) {
         self.goal = goal
         self.journal = journal
+        self.passed = passed
         self.done = done
         let draft = journal.draft(.writing)
         _question = State(initialValue: draft?.challenge ?? journal.next(WritingPrompts.all, .writing))
@@ -179,6 +184,7 @@ struct WriteView: View {
             let answer = await Coach.read(text, about: question)
             isReading = false
             if answer.isAccepted {
+                passed(Proof(method: .written, text: text))
                 do { try journal.save(.writing, title: question, body: text) } catch {
                     return say("The post could not be saved: \(error.localizedDescription)")
                 }
@@ -226,15 +232,18 @@ struct Ring: View {
 struct CodeView: View {
     let goal: ChallengeGoal
     let journal: Journal
+    /// Called at once when the challenge is passed, before the person goes on.
+    let passed: (Proof) -> Void
     let done: (Proof) -> Void
 
     @State private var lesson: Lesson
     @State private var code: String
     @State private var isReading: Bool
 
-    init(goal: ChallengeGoal, journal: Journal, done: @escaping (Proof) -> Void) {
+    init(goal: ChallengeGoal, journal: Journal, passed: @escaping (Proof) -> Void, done: @escaping (Proof) -> Void) {
         self.goal = goal
         self.journal = journal
+        self.passed = passed
         self.done = done
         let lesson = journal.lesson, draft = journal.draft(.code)
         let kept = draft?.challenge == lesson.id ? draft?.texts["code"] : nil
@@ -249,7 +258,7 @@ struct CodeView: View {
             if isReading {
                 LessonPage(lesson: lesson, finished: journal.finished) { isReading = false }.transition(.opacity)
             } else {
-                ChallengePage(goal: goal, lesson: lesson, journal: journal, code: $code, read: { isReading = true }, done: done).transition(.opacity)
+                ChallengePage(goal: goal, lesson: lesson, journal: journal, code: $code, read: { isReading = true }, solved: passed, done: done).transition(.opacity)
             }
         }
         .animation(.snappy, value: isReading)
@@ -387,6 +396,7 @@ struct ChallengePage: View {
     let journal: Journal
     @Binding var code: String
     let read: () -> Void
+    let solved: (Proof) -> Void
     let done: (Proof) -> Void
 
     @State private var result = PythonRunner.Result()
@@ -630,6 +640,7 @@ struct ChallengePage: View {
         let words = Coach.review(lesson, answer)
         withAnimation(.snappy) { (passed, review) = (results, words) }
         guard isRight(answer) else { return }
+        solved(Proof(method: .coded, text: code))
         do {
             let body = "\(lesson.brief)\n\n```python\n\(code.trimmingCharacters(in: .newlines))\n```\n\n\(words)"
             let file = try journal.save(.code, title: "Python \(lesson.number): \(lesson.title)", body: body)

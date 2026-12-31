@@ -36,6 +36,9 @@ less than a second. It also checks everything every 10 seconds, and the firewall
 the Mac, it checks the hosts file every 30 seconds and leaves the firewall check out.
 Unblock times are kept in memory only, so a restart blocks everything again.
 
+The app opens the site as soon as the challenge is passed, for at most 5 minutes. The last click only sets the time that you
+chose. If you close the window without a choice, the site is blocked again.
+
 The daemon also counts the saved time: the time that someone uses the Mac while every site on the list is
 blocked. It stops after 5 minutes without input, during sleep, and while a site is open.
 
